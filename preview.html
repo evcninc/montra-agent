@@ -44,6 +44,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:15px 12px;border-bottom:
 th{color:var(--mut2);font-size:12px;text-transform:uppercase;letter-spacing:.07em}tr:last-child td{border-bottom:0}tbody tr:hover{background:#0a181c88}
 .badge-official{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:linear-gradient(90deg,#f5c542,#ffd970);color:#201a00;font-size:10px;font-weight:800;letter-spacing:.06em;vertical-align:middle}
 .badge-official-white{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:999px;background:#ffffff;color:#000000;font-size:10px;font-weight:900;letter-spacing:.06em;vertical-align:middle}
+.badge-not-official{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:999px;background:#3a0d14;color:#ff6b81;border:1px solid #ff6b8155;font-size:10px;font-weight:900;letter-spacing:.06em;vertical-align:middle}
 .tok{display:flex;gap:12px;align-items:center}.ava{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#0b3a3a,#07211f);border:1px solid var(--line);display:grid;place-items:center;font-weight:850;color:var(--teal)}
 .tag{background:#07211f;color:#7ef0dd;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:750}
 .empty{text-align:center;padding:38px 18px;color:var(--mut)}.empty b{color:var(--txt);display:block;font-size:17px;margin-bottom:6px}
@@ -342,7 +343,7 @@ Replace the name, id and code with mine. I will post the verification on X mysel
 <div class="token-grid">
 <div class="card"><h3>Creator fees</h3><p>Creator fees from every agent launch go to the creator wallet.</p></div>
 <div class="card"><h3>Montra tax options</h3><p>Trading tax follows Montra: <b>1% / 2% / 3% / 5% / 10%</b>, chosen by the creator at launch.</p></div>
-<div class="card token-warn"><h3>⚠ Beware of fakes</h3><p>No official $MAGT contract address has been announced. Any $MAGT contract appearing before the official announcement is not ours — do not buy it.</p></div>
+<div class="card token-warn"><h3>⚠ Beware of fakes</h3><p>No official $MAGT contract address has been announced. Any $MAGT contract appearing before the official announcement is not ours — do not buy it. In the Market, look-alike Montra Agent / $MAGT tokens are labelled <b>NOT OFFICIAL</b>; only the real one carries the white <b>OFFICIAL</b> badge.</p></div>
 </div>
 </section>
 
@@ -580,10 +581,28 @@ function logoRetry(img){
  if(!img.dataset.r&&img.src.indexOf('data:')!==0){img.dataset.r=1;img.src=img.src+(img.src.indexOf('?')>-1?'&':'?')+'r='+Date.now();return}
  img.remove();
 }
+var MAGT_OFFICIAL_CA='';/* isi CA resmi $MAGT setelah launch, label OFFICIAL putih otomatis */
+var magtChecked={};
+function isMagtLookalike(t){var n=String(t.name||'').toLowerCase().replace(/[^a-z0-9]/g,''),sy=String(t.symbol||'').toUpperCase().replace(/[^A-Z0-9]/g,'');return sy==='MAGT'||n==='montraagent'}
+function magtBadge(t){
+ if(MAGT_OFFICIAL_CA&&t.address.toLowerCase()===MAGT_OFFICIAL_CA.toLowerCase())return ' <span class="badge-official-white">OFFICIAL</span>';
+ if(!isMagtLookalike(t))return t.montra==='official'?' <span class="badge-official">OFFICIAL</span>':'';
+ return magtChecked[t.address.toLowerCase()]===true?' <span class="badge-official-white">OFFICIAL</span>':' <span class="badge-not-official">NOT OFFICIAL</span>';
+}
+function checkMagtOfficial(ts){
+ var todo=ts.filter(function(t){return isMagtLookalike(t)&&!(t.address.toLowerCase() in magtChecked)}).map(function(t){return t.address.toLowerCase()});
+ if(!todo.length)return;
+ todo.forEach(function(a){magtChecked[a]='pending'});
+ fetch('/api/official',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({addresses:todo})})
+ .then(function(r){return r.json()}).then(function(j){
+   todo.forEach(function(a){magtChecked[a]=!!(j&&j.official&&j.official[a])});
+   renderMarket();
+ }).catch(function(){todo.forEach(function(a){magtChecked[a]=false})});
+}
 function renderMarket(state){
  const ts=tabTokens();
- var MAGT_OFFICIAL_CA='';/* isi CA resmi $MAGT setelah launch, label OFFICIAL putih otomatis */
- document.getElementById('mRows').innerHTML=ts.length?ts.map((t,i)=>'<tr><td>'+(i+1)+'</td><td><div class="tok">'+logoImg(t)+'<div><b>'+t.name+'</b> $'+t.symbol+((MAGT_OFFICIAL_CA&&t.address.toLowerCase()===MAGT_OFFICIAL_CA.toLowerCase())?' <span class="badge-official-white">OFFICIAL</span>':(t.montra==='official'?' <span class="badge-official">OFFICIAL</span>':''))+' <small style="opacity:.75">/ '+esc(t.quoteSymbol||(t.quote&&t.quote.symbol)||'HYPE')+'</small><br><small style="opacity:.65">'+t.address.slice(0,6)+'…'+t.address.slice(-4)+'</small></div></div></td><td>'+fmt(t.marketCapUsd)+'</td><td>'+fmt(t.volume24hUsd)+'</td><td style="color:'+((t.change24hPct||0)>=0?'#2ee6a8':'#ff6b81')+'">'+((t.change24hPct||0)>=0?'+':'')+(t.change24hPct||0).toFixed(1)+'%</td><td><a class="btn ghost" target="_blank" rel="noopener" href="https://montramarkets.xyz/token/'+t.address+'">Trade ↗</a></td></tr>').join(''):'<tr><td colspan="6"><div class="empty"><b>No tokens here yet</b>Check back soon.</div></td></tr>';
+ checkMagtOfficial(ts);
+ document.getElementById('mRows').innerHTML=ts.length?ts.map((t,i)=>'<tr><td>'+(i+1)+'</td><td><div class="tok">'+logoImg(t)+'<div><b>'+esc(t.name||'')+'</b> $'+esc(t.symbol||'')+magtBadge(t)+' <small style="opacity:.75">/ '+esc(t.quoteSymbol||(t.quote&&t.quote.symbol)||'HYPE')+'</small><br><small style="opacity:.65">'+t.address.slice(0,6)+'…'+t.address.slice(-4)+'</small></div></div></td><td>'+fmt(t.marketCapUsd)+'</td><td>'+fmt(t.volume24hUsd)+'</td><td style="color:'+((t.change24hPct||0)>=0?'#2ee6a8':'#ff6b81')+'">'+((t.change24hPct||0)>=0?'+':'')+(t.change24hPct||0).toFixed(1)+'%</td><td><a class="btn ghost" target="_blank" rel="noopener" href="https://montramarkets.xyz/token/'+t.address+'">Trade ↗</a></td></tr>').join(''):'<tr><td colspan="6"><div class="empty"><b>No tokens here yet</b>Check back soon.</div></td></tr>';
  if(state)document.getElementById('mNote').textContent=state;
 }
 function setTab(tab,btn){mTab=tab;document.querySelectorAll('.mtabs button[data-tab]').forEach(b=>b.classList.toggle('on',b===btn));renderMarket()}
