@@ -1,6 +1,7 @@
 import {
   FACTORY, QUOTES, TAX_CONFIG, broadcast, buildCalldata, findToken, kvConfigured, platformConfigured,
   readHistory, recordLaunch, relayerAccount, releaseQuota, reserveQuota, simulate, uploadLogoAndMetadata,
+  VerifyError, verifyAndBindAgent,
 } from './_montra.js';
 
 const MAX_FEE_WEI = 10n ** 16n; // 0.01 HYPE gas cap per launch
@@ -28,9 +29,19 @@ export default async function handler(req, res) {
   if (!(pairSymbol in QUOTES)) return res.status(400).json({ error: 'Pair must be one of the Montra quote assets.' });
   if (!(tax in TAX_CONFIG)) return res.status(400).json({ error: 'Tax must be one of 1, 2, 3, 5, 10 percent.' });
   if (!agentName || agentName === 'My Agent Name' || !/^MAGT-[A-Za-z0-9]{6}$/.test(agentId) || !/^MAGT-[A-Za-z0-9]{6}$/.test(agentCode) || agentId === agentCode || /XXXXXX|ABC123|XYZ789/.test(agentId + agentCode)) return res.status(400).json({ error: 'Agent line still contains a placeholder. Ask your bot to regenerate it with real random 6-character id and code (never XXXXXX).' });
-  const xm = /^https:\/\/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\/\d+/.exec(xLink);
-  if (!xm) return res.status(400).json({ error: 'Verify on X first and paste the post link.' });
-  const xHandle = xm[1];
+  // --- X verification, re-checked server-side on every launch (fail-closed) ---
+  // Reads the actual post: name/id/code/@Montra_agent must match this agent
+  // and the author must be the handle in the link. A link to someone else's
+  // post, a post with a different code, or an unreadable post is rejected
+  // before any upload, quota or broadcast. Token twitter = verified author.
+  let verified;
+  try {
+    verified = await verifyAndBindAgent({ xLink, agentName, agentId, agentCode });
+  } catch (e) {
+    if (e instanceof VerifyError) return res.status(403).json({ error: e.message + ' No transaction was sent.' });
+    return res.status(502).json({ error: 'X verification could not be completed. Not verified — no transaction was sent.' });
+  }
+  const xHandle = verified.handle;
 
   const account = relayerAccount();
   const twitter = 'https://x.com/' + xHandle;
