@@ -1,7 +1,7 @@
 // Montra Agent backend helpers. Platform fee config lives ONLY in server env.
 import { createPublicClient, createWalletClient, defineChain, encodeFunctionData, formatEther, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 
 export const FACTORY = '0x38d3ef3a06d18fa3286fb5deafe611be725fcd15';
 export function platformConfig() {
@@ -100,6 +100,23 @@ export async function reserveQuota(xHandle, agentId) {
   for(const key of keys){const n=await kv(['INCR',key]); if(n===1)await kv(['EXPIRE',key,172800]); counts.push(n)}
   if(counts.some(n=>n>2)){for(const key of keys)await kv(['DECR',key]); return -1}
   return 2-Math.max(...counts);
+}
+// Per-agent launch history, stored in KV under a hash of id+code so only the
+// agent line holder can read it back (profile page).
+const historyKey=(agentId,agentCode)=>'montra-agent:history:'+createHash('sha256').update(agentId+':'+agentCode).digest('hex');
+export async function recordLaunch(agentId, agentCode, entry) {
+  const key=historyKey(agentId,agentCode);
+  let list=[]; try{ list=JSON.parse(await kv(['GET',key])||'[]') }catch{}
+  if(!Array.isArray(list)) list=[];
+  list=list.filter(e=>e && e.txHash!==entry.txHash);
+  list.unshift(entry);
+  await kv(['SET',key,JSON.stringify(list.slice(0,100))]);
+  return list;
+}
+export async function readHistory(agentId, agentCode) {
+  const raw=await kv(['GET',historyKey(agentId,agentCode)]);
+  const list=raw?JSON.parse(raw):[];
+  return Array.isArray(list)?list:[];
 }
 export async function releaseQuota(xHandle, agentId) {
   for(const key of quotaKeys(xHandle,agentId)){try{await kv(['DECR',key])}catch{}}
