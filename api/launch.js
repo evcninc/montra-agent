@@ -1,6 +1,6 @@
 import {
   FACTORY, QUOTES, TAX_CONFIG, broadcast, buildCalldata, findToken, kvConfigured, platformConfigured,
-  relayerAccount, releaseQuota, reserveQuota, simulate, uploadLogoAndMetadata,
+  readHistory, recordLaunch, relayerAccount, releaseQuota, reserveQuota, simulate, uploadLogoAndMetadata,
 } from './_montra.js';
 
 const MAX_FEE_WEI = 10n ** 16n; // 0.01 HYPE gas cap per launch
@@ -63,8 +63,11 @@ export default async function handler(req, res) {
       const { hash, blockNumber } = await broadcast(account, data, sim.gas);
       let ca = null;
       for (let i = 0; i < 5 && !ca; i++) { await new Promise(r => setTimeout(r, 4000)); ca = await findToken(symbol, name); }
+      const entry={name,symbol,pair:pairSymbol,taxPercent:tax,tokenAddress:ca,txHash:hash,blockNumber,
+        tradeUrl:ca?`https://montramarkets.xyz/token/${ca}`:'https://montramarkets.xyz/',launchedAt:new Date().toISOString()};
+      let history=[]; try{ history=await recordLaunch(agentId,agentCode,entry) }catch{}
       return res.status(200).json({
-        ok: true, pair: pairSymbol, txHash: hash, blockNumber, tokenAddress: ca, remainingToday: remaining,
+        ok: true, pair: pairSymbol, txHash: hash, blockNumber, tokenAddress: ca, remainingToday: remaining, history,
         tradeUrl: ca ? `https://montramarkets.xyz/token/${ca}` : 'https://montramarkets.xyz/',
       });
     } catch (e) {
