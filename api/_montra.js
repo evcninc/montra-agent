@@ -241,3 +241,100 @@ export async function readAgentLaunches() {
   const list=raw?JSON.parse(raw):[];
   return Array.isArray(list)?list:[];
 }
+
+// --- X verification (fail-closed) ---
+// The server reads the actual post behind the link and requires its text to
+// contain this agent's name, id, code and the @Montra_agent tag, authored by
+// the handle in the link. A link to any other post (different code/id/name,
+// missing tag, wrong author) is rejected, and if the post cannot be read at
+// all verification fails closed — never "verified" on a regex alone.
+const X_LINK_RE = /^https:\/\/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,25})(?:[/?#].*)?$/;
+export function parseXLink(xLink) {
+  const m = X_LINK_RE.exec(String(xLink || '').trim());
+  return m ? { handle: m[1], postId: m[2] } : null;
+}
+const decodeEntities = s => String(s || '')
+  .replace(/&quot;/g, '"').replace(/&#0?34;/g, '"').replace(/&apos;/g, "'").replace(/&#0?39;/g, "'")
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+const normText = s => decodeEntities(s).replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Pure check, exported for tests. Returns list of problems (empty = match).
+export function checkPostText(text, { agentName, agentId, agentCode }) {
+  const t = normText(text);
+  const problems = [];
+  if (!new RegExp('(^|[^A-Za-z0-9-])' + escRe(agentId) + '([^A-Za-z0-9-]|$)').test(t)) problems.push('agent id not in post');
+  if (!new RegExp('(^|[^A-Za-z0-9-])' + escRe(agentCode) + '([^A-Za-z0-9-]|$)').test(t)) problems.push('agent code not in post');
+  if (!t.toLowerCase().includes(String(agentName).trim().toLowerCase())) problems.push('agent name not in post');
+  if (!/@montra_agent(?![A-Za-z0-9_])/i.test(t)) problems.push('@Montra_agent tag not in post');
+  return problems;
+}
+async function fetchJson(url, ms = 8000) {
+  const ctrl = new AbortController();
+  const to = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow', headers: { 'user-agent': 'MontraAgentVerify/1.0 (+https://montraagent.xyz)' } });
+    if (!r.ok) return null;
+    return await r.json().catch(() => null);
+  } catch { return null; } finally { clearTimeout(to); }
+}
+// Three independent readers of the same post: X's own oEmbed, FxTwitter,
+// VxTwitter. Every reader that succeeds must agree (author + full text
+// match); if none can read the post, verification fails closed.
+async function readXPost(handle, postId) {
+  const readers = [
+    (async () => { // official X oEmbed
+      const j = await fetchJson('https://publish.twitter.com/oembed?omit_script=true&url=' + encodeURIComponent(`https://twitter.com/${handle}/status/${postId}`));
+      if (!j || !j.html) return null;
+      const author = /x\.com\/([A-Za-z0-9_]{1,15})/.exec(j.author_url || '');
+      const text = normText(String(j.html).replace(/<[^>]*>/g, ' '));
+      return author && text ? { source: 'x-oembed', handle: author[1], text } : null;
+    })(),
+    (async () => {
+      const j = await fetchJson(`https://api.fxtwitter.com/status/${postId}`);
+      const tw = j && j.tweet;
+      return tw && tw.author && tw.text ? { source: 'fxtwitter', handle: tw.author.screen_name, text: normText(tw.text) } : null;
+    })(),
+    (async () => {
+      const j = await fetchJson(`https://api.vxtwitter.com/${encodeURIComponent(handle)}/status/${postId}`);
+      return j && j.user_screen_name && j.text ? { source: 'vxtwitter', handle: j.user_screen_name, text: normText(j.text) } : null;
+    })(),
+  ];
+  const results = (await Promise.all(readers)).filter(Boolean);
+  return results;
+}
+export class VerifyError extends Error {}
+export async function verifyXPost({ xLink, agentName, agentId, agentCode }) {
+  const parsed = parseXLink(xLink);
+  if (!parsed) throw new VerifyError('Paste a valid X post link (https://x.com/yourhandle/status/...). Not verified.');
+  const reads = await readXPost(parsed.handle, parsed.postId);
+  if (!reads.length) throw new VerifyError('Could not read that X post, so it cannot be verified. Check the link is a public post and try again. Not verified.');
+  for (const r of reads) {
+    if (String(r.handle).toLowerCase() !== parsed.handle.toLowerCase())
+      throw new VerifyError(`That post was written by @${r.handle}, not @${parsed.handle}. Not verified.`);
+    const problems = checkPostText(r.text, { agentName, agentId, agentCode });
+    if (problems.length)
+      throw new VerifyError('That X post does not match this agent (' + problems.join(', ') + '). Post the exact verification text for this agent, then paste that post link. Not verified.');
+  }
+  return { handle: reads[0].handle, postId: parsed.postId, sources: reads.map(r => r.source) };
+}
+// Bind an agent id to the first verified X handle + code hash, in KV.
+// Later verifications/launches for the same id must come from the same X
+// account with the same code; anything else is rejected. Fail-closed
+// without KV.
+export async function bindAgent(agentId, agentCode, xHandle) {
+  if (!kvConfigured()) throw new VerifyError('Verification storage is not configured yet. Not verified.');
+  const key = 'montra-agent:bind:' + agentId;
+  const value = JSON.stringify({ handle: String(xHandle).toLowerCase(), codeHash: createHash('sha256').update(agentCode).digest('hex') });
+  await kv(['SET', key, value, 'NX']);
+  const raw = await kv(['GET', key]);
+  let bound = null;
+  try { bound = JSON.parse(raw || 'null'); } catch {}
+  if (!bound || bound.handle !== String(xHandle).toLowerCase() || bound.codeHash !== createHash('sha256').update(agentCode).digest('hex'))
+    throw new VerifyError('This agent id is already verified with a different X account or code. Not verified.');
+  return bound;
+}
+export async function verifyAndBindAgent({ xLink, agentName, agentId, agentCode }) {
+  const v = await verifyXPost({ xLink, agentName, agentId, agentCode });
+  await bindAgent(agentId, agentCode, v.handle);
+  return v;
+}
