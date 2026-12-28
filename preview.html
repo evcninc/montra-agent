@@ -45,6 +45,7 @@ th{color:var(--mut2);font-size:12px;text-transform:uppercase;letter-spacing:.07e
 .badge-official{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:linear-gradient(90deg,#f5c542,#ffd970);color:#201a00;font-size:10px;font-weight:800;letter-spacing:.06em;vertical-align:middle}
 .badge-official-white{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:999px;background:#ffffff;color:#000000;font-size:10px;font-weight:900;letter-spacing:.06em;vertical-align:middle}
 .badge-not-official{display:inline-block;margin-left:6px;padding:2px 9px;border-radius:999px;background:#3a0d14;color:#ff6b81;border:1px solid #ff6b8155;font-size:10px;font-weight:900;letter-spacing:.06em;vertical-align:middle}
+.hist{margin-top:18px}.hist h3{margin:0 0 4px;font-size:17px}.hist-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:13px 0;border-top:1px solid var(--line)}.hist-row .grow{flex:1;min-width:200px}.hist-ca{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:var(--mut);word-break:break-all}
 .tok{display:flex;gap:12px;align-items:center}.ava{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#0b3a3a,#07211f);border:1px solid var(--line);display:grid;place-items:center;font-weight:850;color:var(--teal)}
 .tag{background:#07211f;color:#7ef0dd;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:750}
 .empty{text-align:center;padding:38px 18px;color:var(--mut)}.empty b{color:var(--txt);display:block;font-size:17px;margin-bottom:6px}
@@ -494,6 +495,7 @@ ABC123 and XYZ789 only show the shape - invent your own random characters, do no
 <section id="agent" class="page">
 <p class="eyebrow">Profile</p><h1>Your <span>Agent</span></h1>
 <div class="card" id="agentProfile"><div class="empty"><b>No agent yet</b>Create your free agent in the Launch tab.<br><br><button class="btn" onclick="go('launch')">Create your agent →</button></div></div>
+<div class="card hist" id="agentHistory" style="display:none"></div>
 <button class="btn ghost" id="logoutBtn" style="display:none" onclick="logout()">Logout agent</button>
 </section>
 
@@ -643,13 +645,21 @@ const PAIR_LOGOS={"HYPE": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d
 let fee='1%';let pair='HYPE';let pairAddr='0x0000000000000000000000000000000000000000';document.querySelectorAll('#pairBtns button,#pairBtnsOther button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#pairBtns button,#pairBtnsOther button').forEach(x=>x.classList.remove('on'));b.classList.add('on');pair=b.dataset.pair;pairAddr=b.dataset.addr});document.querySelectorAll('[data-pairtab]').forEach(t=>t.onclick=()=>{document.querySelectorAll('[data-pairtab]').forEach(x=>x.classList.remove('on'));t.classList.add('on');document.querySelectorAll('#pairBtnsOther button').forEach(b=>b.style.display=(t.dataset.pairtab==='all'||b.dataset.kind===t.dataset.pairtab)?'':'none')});let logoData='';document.querySelectorAll('#feeBtns button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#feeBtns button').forEach(x=>x.classList.remove('on'));b.classList.add('on');fee=b.textContent});
 let agent=null;try{agent=JSON.parse(localStorage.getItem('montra-agent')||'null')}catch(e){}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+const KNOWN_LAUNCHES={'MAGT-K7P2Q9':[{name:'KellyClaude',symbol:'KELLYCLAUD',pair:'HYPE',taxPercent:2,tokenAddress:'0x5afac41fc21e3eb3bb54a2a66cacb6f260b3db55',txHash:'0x0291fec0b6423a79dfe03880e49ef148de3d4fab76be557694e8e959b70b716d',tradeUrl:'https://montramarkets.xyz/token/0x5afac41fc21e3eb3bb54a2a66cacb6f260b3db55'}]};
+function histKey(){return agent?'montra-agent-history:'+agent.id:''}
+function loadHistory(){let list=[];try{list=JSON.parse(localStorage.getItem(histKey())||'[]')}catch(e){} if(!Array.isArray(list))list=[];const known=(agent&&KNOWN_LAUNCHES[agent.id])||[];for(const k of known)if(!list.some(e=>e.txHash===k.txHash||e.tokenAddress===k.tokenAddress))list.push(k);return list}
+function saveHistory(list){try{localStorage.setItem(histKey(),JSON.stringify(list.slice(0,100)))}catch(e){}}
+function mergeHistory(incoming){if(!agent||!Array.isArray(incoming))return;const list=loadHistory();for(const e of incoming){if(!e||(!e.txHash&&!e.tokenAddress))continue;const i=list.findIndex(x=>(e.txHash&&x.txHash===e.txHash)||(e.tokenAddress&&x.tokenAddress===e.tokenAddress));if(i>=0)list[i]={...list[i],...e};else list.unshift(e)}saveHistory(list);renderHistory()}
+function renderHistory(){const box=$('agentHistory');if(!box)return;if(!agent){box.style.display='none';return}const list=loadHistory();box.style.display='block';box.innerHTML='<h3>Launch history</h3><p class="note" style="margin:0 0 6px">Tokens launched by this agent.</p>'+(list.length?list.map(e=>'<div class="hist-row"><div class="ava">'+esc(String(e.name||'?').slice(0,1).toUpperCase())+'</div><div class="grow"><b>'+esc(e.name||'Token')+'</b> <span class="tag">$'+esc(e.symbol||'')+'</span> <span class="tag">'+esc(e.pair||'HYPE')+' pair</span>'+(e.taxPercent?' <span class="tag">'+esc(e.taxPercent)+'% fee</span>':'')+'<div class="hist-ca">'+(e.tokenAddress?'CA: '+esc(e.tokenAddress):'CA pending')+'</div></div><a class="btn ghost" href="'+esc(e.tradeUrl||('https://montramarkets.xyz/token/'+(e.tokenAddress||'')))+'" target="_blank" rel="noopener">Trade ↗</a></div>').join(''):'<p class="note">No launches yet — your launched tokens will appear here.</p>')}
+async function fetchHistory(){if(!agent)return;try{const r=await fetch('/api/history',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({agentId:agent.id,agentCode:agent.code})});const j=await r.json().catch(()=>({}));if(r.ok&&j.ok)mergeHistory(j.history)}catch(e){}}
 function renderAgent(){
  const lb=$('logoutBtn');if(lb)lb.style.display=agent?'inline-block':'none';
  const hc=$('headerCta');if(hc){if(agent&&agent.verified){hc.textContent='✓ Agent verified · '+agent.name;hc.title='Agent verified: '+agent.name}else{hc.textContent='Create agent';hc.title=''}}
- if(!agent)return;
+ if(!agent){renderHistory();return}
  $('verifyCard').style.display='block';
  $('verifyText').innerText='Verifying my Montra Agent "'+agent.name+'" (id '+agent.id+') — agents launch free on Elysium via @Montra_agent on Montra Markets. Code: '+agent.code;
  $('agentProfile').innerHTML='<div class="tok"><div class="ava">'+esc(agent.name.slice(0,1).toUpperCase())+'</div><div><b style="font-size:19px">'+esc(agent.name)+'</b> <span class="tag">id '+esc(agent.id)+'</span><p class="note" style="margin:5px 0 0">Status: '+(agent.verified?'<span class="ok">Verified on X ✓</span>':'Not verified yet')+' · Launches left today: 2 of 2</p></div></div>';
+ renderHistory();fetchHistory();
  if(agent.verified){$('wallet').disabled=false;$('walletstate').textContent='Enter any Elysium wallet as creator — fees go there.';const vm=$('verifyMsg');if(vm)vm.innerHTML='<span class="ok">Verified ✓</span>'}
 }
 function saveAgent(){
@@ -697,6 +707,7 @@ async function confirmLaunch(){
   const r=await fetch('/api/launch',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...p,agentName:agent.name,agentId:agent.id,agentCode:agent.code,xLink:agent.xLink||$('xLink').value.trim(),logoDataUrl:logoData||''})});
   const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.ok)throw new Error(j.error||'Launch is not available yet. No transaction was sent.');
+  mergeHistory(j.history&&j.history.length?j.history:[{name:p.name,symbol:p.symbol,pair:p.pairSymbol,taxPercent:p.taxPercent,tokenAddress:j.tokenAddress,txHash:j.txHash,tradeUrl:j.tradeUrl,launchedAt:new Date().toISOString()}]);
   $('launchMsg').innerHTML='<span class="ok">✓ Launched!</span> '+(j.tokenAddress?'CA: '+esc(j.tokenAddress)+' ':'')+'<a class="mm-link" href="'+esc(j.tradeUrl)+'" target="_blank" rel="noopener">Trade on Montra Markets ↗</a>';
  }catch(e){$('launchMsg').textContent=e.message}
 }
