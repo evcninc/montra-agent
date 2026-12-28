@@ -439,12 +439,13 @@ footer{box-shadow:inset 0 1px 0 rgba(20,224,200,.08)}
 <div class="card lstep">
 <label style="margin-top:0">1 · Copy this prompt into your other bot</label>
 <p class="note">We provide the prompt — your bot asks your agent name and creates your agent <b>there</b>. Then you verify here with one <b>X post</b> — no X login, no forms.</p>
-<textarea id="agentPrompt" rows="9" readonly onclick="this.select()">Help me create my free Montra Agent — do everything here with me, step by step.
+<textarea id="agentPrompt" rows="11" readonly onclick="this.select()">Help me create my free Montra Agent — do everything here with me, step by step.
 1) Ask only one question: my agent name. Placeholder names are refused. Ask nothing else.
-2) Create my agent identity in your runtime (reuse it if one already exists — never create a second one). Keep any private key with me, never show or send it.
-3) Reply with exactly one line in this format so the Montra Agent website can read it:
-MONTRA-AGENT agent="My Agent Name" id=MAGT-XXXXXX code=MAGT-XXXXXX
-Replace the name, id and code with mine. I will post the verification on X myself and paste the post link on the website. Do not launch anything yet. Limit: 2 launches per day per verified X account + agent ID. Deleting the verification post, creating a new agent, or logging out and back in with the same X account does not reset the quota, Elysium only. Launching is free — I pay no gas fee.</textarea>
+2) Create my agent identity in your runtime (reuse it if one already exists — never create a second one). Keep any private key with me, never show or send it. Then generate two DIFFERENT random 6-character codes using only uppercase letters A-Z and digits 0-9: one for my id, one for my code.
+3) Reply with exactly one line, replacing every placeholder with real values:
+MONTRA-AGENT agent="the name I gave you" id=MAGT-ABC123 code=MAGT-XYZ789
+IMPORTANT: ABC123 and XYZ789 above only show the shape — generate your own random characters, do not copy them. NEVER reply with XXXXXX, angle brackets, "My Agent Name", or any placeholder or example value. Before sending, check your line: id and code must each be MAGT- followed by 6 real random uppercase letters/digits, and they must be different from each other. If XXXXXX appears anywhere in your reply, it is wrong — fix it first.
+I will post the verification on X myself and paste the post link on the website. Do not launch anything yet. Limit: 2 launches per day per verified X account + agent ID. Deleting the verification post, creating a new agent, or logging out and back in with the same X account does not reset the quota, Elysium only. Launching is free — I pay no gas fee.</textarea>
 <button type="button" class="btn bigcopy" onclick="copyText('agentPrompt',this)">Copy prompt</button>
 <p class="note" id="quotastate">Daily allowance: 2 of 2 launches remaining today.</p>
 </div>
@@ -654,6 +655,7 @@ function renderAgent(){
 function saveAgent(){
  const v=$('agentLine').value;const m=v.match(/MONTRA-AGENT\s+agent="([^"]+)"\s+id=(\S+)\s+code=(\S+)/)||v.match(/MONTRA-AGENT\s+name=(\S+)\s+id=(\S+)\s+code=(\S+)/);
  if(!m){$('saveMsg').textContent='Format not recognized. Paste the full MONTRA-AGENT line.';return}
+ if(/XXXXXX|ABC123|XYZ789|My Agent Name|<|>/.test(v)||!/^MAGT-[A-Za-z0-9]{6}$/.test(m[2])||!/^MAGT-[A-Za-z0-9]{6}$/.test(m[3])||m[2]===m[3]){$('saveMsg').textContent='That line still contains a placeholder/example. Ask your bot to regenerate it with real random 6-character id and code (never XXXXXX), then paste the new line.';return}
  agent={name:m[1],id:m[2],code:m[3],verified:false};
  localStorage.setItem('montra-agent',JSON.stringify(agent));
  $('saveMsg').innerHTML='<span class="ok">✓ Agent received.</span> Now post on X (step 3) and paste the post link to verify — launch unlocks after that.';renderAgent();
