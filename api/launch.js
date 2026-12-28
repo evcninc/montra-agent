@@ -1,0 +1,78 @@
+import {
+  FACTORY, QUOTES, TAX_CONFIG, broadcast, buildCalldata, findToken, kvConfigured, platformConfigured,
+  relayerAccount, releaseQuota, reserveQuota, simulate, uploadLogoAndMetadata,
+} from './_montra.js';
+
+const MAX_FEE_WEI = 10n ** 16n; // 0.01 HYPE gas cap per launch
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
+  res.setHeader('cache-control', 'no-store');
+  const b = req.body || {};
+  const name = String(b.name || '').trim();
+  const symbol = String(b.symbol || '').trim().replace(/^\$/, '').toUpperCase();
+  const creatorWallet = String(b.creatorWallet || '').trim().toLowerCase();
+  const tax = Number(b.taxPercent);
+  const pairSymbol = String(b.pairSymbol || 'HYPE');
+  const agentName = String(b.agentName || '').trim();
+  const agentId = String(b.agentId || '').trim();
+  const agentCode = String(b.agentCode || '').trim();
+  const xLink = String(b.xLink || '').trim();
+  const description = String(b.description || '').trim().slice(0, 500);
+  const simulateOnly = b.simulateOnly === true;
+
+  // --- validation ---
+  if (!/^[A-Za-z][A-Za-z0-9 ]{1,47}$/.test(name)) return res.status(400).json({ error: 'Token name must be 2-48 letters/numbers/spaces.' });
+  if (!/^[A-Z0-9]{2,10}$/.test(symbol)) return res.status(400).json({ error: 'Ticker must be 2-10 letters/numbers.' });
+  if (!/^0x[0-9a-f]{40}$/.test(creatorWallet)) return res.status(400).json({ error: 'Creator wallet must be a valid Elysium address (0x + 40 hex).' });
+  if (!(pairSymbol in QUOTES)) return res.status(400).json({ error: 'Pair must be one of the Montra quote assets.' });
+  if (!(tax in TAX_CONFIG)) return res.status(400).json({ error: 'Tax must be one of 1, 2, 3, 5, 10 percent.' });
+  if (!agentName || !/^MAGT-[A-Za-z0-9]{4,}$/.test(agentId) || !agentCode) return res.status(400).json({ error: 'Create your agent first and paste the full MONTRA-AGENT line.' });
+  const xm = /^https:\/\/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\/\d+/.exec(xLink);
+  if (!xm) return res.status(400).json({ error: 'Verify on X first and paste the post link.' });
+  const xHandle = xm[1];
+
+  const account = relayerAccount();
+  const twitter = 'https://x.com/' + xHandle;
+
+  try {
+    const { logoURI, metadataURI } = await uploadLogoAndMetadata({
+      name, symbol, description: description || `${name} — launched by a Montra Agent on Montra Markets, Elysium.`,
+      twitter, logoDataUrl: b.logoDataUrl || '',
+    });
+    const data = await buildCalldata({ name, symbol, metadataURI, logoURI, description, twitter, configId: TAX_CONFIG[tax], creatorWallet, pairSymbol });
+
+    if (simulateOnly) {
+      // Read-only eth_call simulation; from = creator wallet (no signing, no broadcast).
+      const sim = await simulate(creatorWallet, data);
+      return res.status(200).json({ ok: true, simulated: true, factory: FACTORY, pair: pairSymbol, gas: sim.gas.toString(), feeHype: Number(sim.feeWei) / 1e18 });
+    }
+
+    // --- fail-closed gates (no KV / no relayer / disabled = no launch) ---
+    if (process.env.LAUNCH_ENABLED !== 'true') return res.status(503).json({ error: 'Launching is not enabled yet. No transaction was sent.' });
+    if (!account) return res.status(503).json({ error: 'Relayer is not configured yet. No transaction was sent.' });
+    if (!kvConfigured()) return res.status(503).json({ error: 'Daily-limit storage is not configured yet. No transaction was sent.' });
+    if (!platformConfigured()) return res.status(503).json({ error: 'Platform fee config is not configured yet. No transaction was sent.' });
+
+    const remaining = await reserveQuota(xHandle, agentId);
+    if (remaining < 0) return res.status(429).json({ error: 'Daily limit reached: max 2 launches per day per verified X account and agent. A new agent or logout does not reset it.' });
+
+    try {
+      const sim = await simulate(account.address, data); // simulate before broadcast
+      if (sim.feeWei > MAX_FEE_WEI) throw new Error('Gas fee too high right now — try again later.');
+      const { hash, blockNumber } = await broadcast(account, data, sim.gas);
+      let ca = null;
+      for (let i = 0; i < 5 && !ca; i++) { await new Promise(r => setTimeout(r, 4000)); ca = await findToken(symbol, name); }
+      return res.status(200).json({
+        ok: true, pair: pairSymbol, txHash: hash, blockNumber, tokenAddress: ca, remainingToday: remaining,
+        tradeUrl: ca ? `https://montramarkets.xyz/token/${ca}` : 'https://montramarkets.xyz/',
+      });
+    } catch (e) {
+      await releaseQuota(xHandle, agentId);
+      throw e;
+    }
+  } catch (e) {
+    const msg = String(e?.shortMessage || e?.message || e).slice(0, 300);
+    return res.status(502).json({ error: 'Launch failed: ' + msg });
+  }
+}
