@@ -27,7 +27,7 @@ export default async function handler(req, res) {
   if (!/^0x[0-9a-f]{40}$/.test(creatorWallet)) return res.status(400).json({ error: 'Creator wallet must be a valid Elysium address (0x + 40 hex).' });
   if (!(pairSymbol in QUOTES)) return res.status(400).json({ error: 'Pair must be one of the Montra quote assets.' });
   if (!(tax in TAX_CONFIG)) return res.status(400).json({ error: 'Tax must be one of 1, 2, 3, 5, 10 percent.' });
-  if (!agentName || !/^MAGT-[A-Za-z0-9]{4,}$/.test(agentId) || !agentCode) return res.status(400).json({ error: 'Create your agent first and paste the full MONTRA-AGENT line.' });
+  if (!agentName || agentName === 'My Agent Name' || !/^MAGT-[A-Za-z0-9]{6}$/.test(agentId) || !/^MAGT-[A-Za-z0-9]{6}$/.test(agentCode) || agentId === agentCode || /XXXXXX|ABC123|XYZ789/.test(agentId + agentCode)) return res.status(400).json({ error: 'Agent line still contains a placeholder. Ask your bot to regenerate it with real random 6-character id and code (never XXXXXX).' });
   const xm = /^https:\/\/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\/\d+/.exec(xLink);
   if (!xm) return res.status(400).json({ error: 'Verify on X first and paste the post link.' });
   const xHandle = xm[1];
