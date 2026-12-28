@@ -63,7 +63,7 @@ export default async function handler(req, res) {
       const { hash, blockNumber } = await broadcast(account, data, sim.gas);
       let ca = null;
       for (let i = 0; i < 5 && !ca; i++) { await new Promise(r => setTimeout(r, 4000)); ca = await findToken(symbol, name); }
-      const entry={name,symbol,pair:pairSymbol,taxPercent:tax,tokenAddress:ca,txHash:hash,blockNumber,
+      const entry={agentName,name,symbol,pair:pairSymbol,taxPercent:tax,tokenAddress:ca,txHash:hash,blockNumber,
         tradeUrl:ca?`https://montramarkets.xyz/token/${ca}`:'https://montramarkets.xyz/',launchedAt:new Date().toISOString()};
       let history=[]; try{ history=await recordLaunch(agentId,agentCode,entry) }catch{}
       return res.status(200).json({
