@@ -111,6 +111,14 @@ export async function recordLaunch(agentId, agentCode, entry) {
   list=list.filter(e=>e && e.txHash!==entry.txHash);
   list.unshift(entry);
   await kv(['SET',key,JSON.stringify(list.slice(0,100))]);
+  try{
+    const gkey='montra-agent:launches';
+    let all=[]; try{ all=JSON.parse(await kv(['GET',gkey])||'[]') }catch{}
+    if(!Array.isArray(all)) all=[];
+    all=all.filter(e=>e && e.txHash!==entry.txHash);
+    all.unshift(entry);
+    await kv(['SET',gkey,JSON.stringify(all.slice(0,200))]);
+  }catch{}
   return list;
 }
 export async function readHistory(agentId, agentCode) {
@@ -227,3 +235,9 @@ export async function findToken(symbol, name) {
   } catch { return null; }
 }
 export { formatEther };
+
+export async function readAgentLaunches() {
+  const raw=await kv(['GET','montra-agent:launches']);
+  const list=raw?JSON.parse(raw):[];
+  return Array.isArray(list)?list:[];
+}
