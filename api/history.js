@@ -11,7 +11,17 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Invalid agent line.' });
   if (!kvConfigured()) return res.status(200).json({ ok: true, history: [] });
   try {
-    return res.status(200).json({ ok: true, history: await readHistory(agentId, agentCode) });
+    const history = await readHistory(agentId, agentCode);
+    await Promise.all((history || []).map(async (e) => {
+      if (!e || e.logo || e.imageUrl || !e.tokenAddress) return;
+      try {
+        const r = await fetch('https://api.montramarkets.xyz/api/tokens?limit=5&search=' + encodeURIComponent(e.tokenAddress));
+        const d = await r.json();
+        const t = (d.tokens || []).find(x => String(x.address).toLowerCase() === String(e.tokenAddress).toLowerCase());
+        if (t && (t.logo || t.imageUrl)) e.logo = t.logo || t.imageUrl;
+      } catch {}
+    }));
+    return res.status(200).json({ ok: true, history });
   } catch (e) {
     return res.status(502).json({ error: 'History unavailable.' });
   }
