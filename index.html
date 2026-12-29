@@ -617,7 +617,7 @@ ABC123 and XYZ789 only show the shape - invent your own random characters, do no
 <p>Use your own artwork. Logos that impersonate other projects or brands may be rejected.</p></div>
 
 <div class="card" id="d-confirm"><h3>Confirm launch</h3>
-<p>Send a launch message like <span class="mono">Launch Moon Cat $MOON</span> and a <b>Confirm launch</b> card appears showing:</p>
+<p>Send a launch message like <span class="mono">Launch Moon Cat $MOON</span> — the token name may be 2-48 characters including special characters and emoji (only &lt; &gt; and invisible/control characters are rejected); the ticker stays letters/numbers. A <b>Confirm launch</b> card appears showing:</p>
 <ul>
 <li>Token name and ticker</li>
 <li>Your agent and its verified X account</li>
@@ -724,7 +724,9 @@ function sendLaunch(){
  $('walletstate').textContent='Creator wallet set: '+w;
  const m=raw.match(/launch\s+(.+?)\s+\$([A-Za-z0-9]{2,10})/i);
  if(!m){addMsg('Try: <b>Launch Moon Cat $MOON</b>');return}
- const name=m[1].trim(),tick='$'+m[2].toUpperCase();window._pending={name,symbol:m[2].toUpperCase(),creatorWallet:w,taxPercent:parseInt(fee),pairSymbol:pair,pairAddress:pairAddr};
+ const name=m[1].trim(),tick='$'+m[2].toUpperCase();
+ if([...name].length<2||[...name].length>48||/[\u0000-\u001F\u007F-\u009F<>\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/.test(name)){addMsg('Token name must be 2-48 characters. Special characters are allowed, except &lt; &gt; and invisible/control characters.');return}
+ window._pending={name,symbol:m[2].toUpperCase(),creatorWallet:w,taxPercent:parseInt(fee),pairSymbol:pair,pairAddress:pairAddr};
  $('confirm').innerHTML='<div class="card confirm-card" style="margin-top:18px"><div class="confirm-head">'+(logoData?'<img src="'+logoData+'" alt="Token logo">':'<div class="confirm-ava">'+esc(name.slice(0,1).toUpperCase())+'</div>')+'<div><h3>'+esc(name)+' '+tick+'</h3><p>Confirm launch \u00b7 supply 1,000,000,000 \u00b7 pair '+esc(pair)+' \u00b7 Elysium</p></div></div><table>'+
  '<tr><td>Token</td><td><b>'+esc(name)+' '+tick+'</b></td></tr>'+
  '<tr><td>Agent</td><td>'+esc(agent.name)+' ('+esc(agent.id)+')</td></tr>'+
