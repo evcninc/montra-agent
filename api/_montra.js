@@ -99,9 +99,13 @@ async function kv(cmd) {
 // Anti-spam quota: max 2 launches/day per verified X account AND per agent id.
 // Both counters live in KV, so deleting the verification post, creating a new
 // agent, or logging out/in with the same X account never resets the quota.
-const quotaKeys=(xHandle,agentId)=>{const day=new Date().toISOString().slice(0,10);return[`montra-agent:quota:${day}:x:${xHandle.toLowerCase()}`,`montra-agent:quota:${day}:agent:${agentId}`]};
-export async function reserveQuota(xHandle, agentId) {
-  const keys=quotaKeys(xHandle,agentId); const counts=[];
+// Agent identity is id+code: the same id regenerated with a new code is a
+// new agent and must not inherit another agent's bind or quota. The X
+// counter still stops quota resets by creating new agents on the same X.
+const agentIdentityKey=(agentId,agentCode)=>agentId+':'+createHash('sha256').update(String(agentCode||'')).digest('hex');
+const quotaKeys=(xHandle,agentId,agentCode)=>{const day=new Date().toISOString().slice(0,10);return[`montra-agent:quota:${day}:x:${xHandle.toLowerCase()}`,`montra-agent:quota:${day}:agent:${agentIdentityKey(agentId,agentCode)}`]};
+export async function reserveQuota(xHandle, agentId, agentCode) {
+  const keys=quotaKeys(xHandle,agentId,agentCode); const counts=[];
   for(const key of keys){const n=await kv(['INCR',key]); if(n===1)await kv(['EXPIRE',key,172800]); counts.push(n)}
   if(counts.some(n=>n>2)){for(const key of keys)await kv(['DECR',key]); return -1}
   return 2-Math.max(...counts);
@@ -144,8 +148,8 @@ export async function readHistory(agentId, agentCode) {
   const list=raw?JSON.parse(raw):[];
   return Array.isArray(list)?list.map(correctLaunchEntry):[];
 }
-export async function releaseQuota(xHandle, agentId) {
-  for(const key of quotaKeys(xHandle,agentId)){try{await kv(['DECR',key])}catch{}}
+export async function releaseQuota(xHandle, agentId, agentCode) {
+  for(const key of quotaKeys(xHandle,agentId,agentCode)){try{await kv(['DECR',key])}catch{}}
 }
 
 const TERMS = '0xc2085dbdff6b356ed3acde98348cf76b5f7a4cc3';
@@ -328,7 +332,7 @@ async function readXPost(handle, postId) {
   const results = (await Promise.all(readers)).filter(Boolean);
   return results;
 }
-export class VerifyError extends Error {}
+export class VerifyError extends Error { constructor(message, code) { super(message); this.code = code; } }
 export async function verifyXPost({ xLink, agentName, agentId, agentCode }) {
   const parsed = parseXLink(xLink);
   if (!parsed) throw new VerifyError('Paste a valid X post link (https://x.com/yourhandle/status/...). Not verified.');
@@ -343,21 +347,33 @@ export async function verifyXPost({ xLink, agentName, agentId, agentCode }) {
   }
   return { handle: reads[0].handle, postId: parsed.postId, sources: reads.map(r => r.source) };
 }
-// Bind an agent id to the first verified X handle + code hash, in KV.
-// Later verifications/launches for the same id must come from the same X
-// account with the same code; anything else is rejected. Fail-closed
-// without KV.
+// Bind an agent identity (id+code) to the first verified X handle, in KV.
+// The same id regenerated with a NEW code is a new agent: it binds fresh
+// and is never locked out by an older agent that happened to reuse the id.
+// The same id+code from a DIFFERENT X account is still rejected, because
+// the code is public in the verification post — anyone could copy the line
+// and try to take over that agent. That user is told to create a new agent
+// line instead of being left stuck with a locked creator wallet.
+// Fail-closed without KV.
+const boundElsewhere = () => new VerifyError(
+  'This agent line is already verified with a different X account. Create a new agent line (steps 1-2 above) and verify that one instead — your creator wallet unlocks as soon as the new agent verifies. Not verified.',
+  'agent_bound_other_x');
 export async function bindAgent(agentId, agentCode, xHandle) {
   if (!kvConfigured()) throw new VerifyError('Verification storage is not configured yet. Not verified.');
-  const key = 'montra-agent:bind:' + agentId;
-  const value = JSON.stringify({ handle: String(xHandle).toLowerCase(), codeHash: createHash('sha256').update(agentCode).digest('hex') });
-  await kv(['SET', key, value, 'NX']);
-  const raw = await kv(['GET', key]);
+  const handle = String(xHandle).toLowerCase();
+  const codeHash = createHash('sha256').update(agentCode).digest('hex');
+  // Legacy id-only bind: honoured only for the exact same code (same agent
+  // line). A legacy bind with a different code is a different agent and
+  // must not lock this one out.
+  let legacy = null;
+  try { legacy = JSON.parse(await kv(['GET', 'montra-agent:bind:' + agentId]) || 'null'); } catch {}
+  if (legacy && legacy.codeHash === codeHash && legacy.handle !== handle) throw boundElsewhere();
+  const key = 'montra-agent:bind:v2:' + agentId + ':' + codeHash;
+  await kv(['SET', key, JSON.stringify({ handle, codeHash }), 'NX']);
   let bound = null;
-  try { bound = JSON.parse(raw || 'null'); } catch {}
-  if (!bound || bound.handle !== String(xHandle).toLowerCase() || bound.codeHash !== createHash('sha256').update(agentCode).digest('hex'))
-    throw new VerifyError('This agent id is already verified with a different X account or code. Not verified.');
-  return bound;
+  try { bound = JSON.parse(await kv(['GET', key]) || 'null'); } catch {}
+  if (!bound || bound.handle !== handle) throw boundElsewhere();
+  return { ...bound, newBinding: !(legacy && legacy.codeHash === codeHash) };
 }
 export async function verifyAndBindAgent({ xLink, agentName, agentId, agentCode }) {
   const v = await verifyXPost({ xLink, agentName, agentId, agentCode });
