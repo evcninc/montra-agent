@@ -1,4 +1,4 @@
-// Tells the market UI whether a Montra Agent / $MAGT look-alike token is ours.
+// Tells the market UI whether a Montra Agent / $MAGENT look-alike token is ours.
 // The platform wallet itself never leaves the server: only a boolean per
 // token address is returned. A token counts as official only when it was
 // launched by the platform wallet itself (creator), or its sole fee
