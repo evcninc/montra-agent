@@ -12,7 +12,12 @@ export function platformConfig() {
 }
 export const platformConfigured = () => !!platformConfig();
 export const TAX_CONFIG = { 1: 0, 2: 1, 3: 2, 5: 3, 10: 4 }; // Montra /api/config configs id -> totalFeePips
-export const FIRST_BUY_WEI = 0n; // no first buy; relayer pays gas only
+// Tiny backend-only first buy (0.0000001 HYPE) inside the launch tx so a
+// fresh token starts with a trade. Never shown in the web UI. Native HYPE
+// pair only: for other quotes firstBuyAmount is denominated in that quote
+// token and would revert without a permit/balance (simulated 2026-12-29:
+// HYPE pair OK, KNTQ/USDC revert; with 0 all pairs OK).
+export const FIRST_BUY_WEI = 100000000000n; // 0.0000001 HYPE
 export const QUOTES = {
   'HYPE': '0x0000000000000000000000000000000000000000',
   'KNTQ': '0xe45a355d9e9cad2ad85f2d03e3ee3102a036acf0',
@@ -177,6 +182,9 @@ export async function buildCalldata({ name, symbol, metadataURI, logoURI, descri
   ]);
   const choice = { quote: zero, epoch: Number(epoch), shape: Number(menu[1].shapeId), tier: configId,
     window: 0, openTick: Number(menu[0].openTick), slackTicks: 200, ext: '0x' + '00'.repeat(32) };
+  // First buy only when the quote is native HYPE (zero address); the same
+  // amount is the tx value the relayer sends. Other pairs launch with 0.
+  const firstBuyWei = zero === QUOTES.HYPE ? FIRST_BUY_WEI : 0n;
   const data = encodeFunctionData({ abi: LAUNCH_ABI, functionName: 'launchWith', args: [{
     name, symbol, metadataURI,
     profile: { logo: logoURI || '', description: description || '', socials: { telegram: '', twitter: twitter || '', discord: '', website: '', extra: '' } },
@@ -184,10 +192,10 @@ export async function buildCalldata({ name, symbol, metadataURI, logoURI, descri
     // Duplicate recipients revert on-chain: if creator IS the platform wallet, merge into one 100% share.
     feeRecipients: creatorWallet.toLowerCase() === platform.wallet ? [platform.wallet] : [creatorWallet, platform.wallet],
     feeShares: creatorWallet.toLowerCase() === platform.wallet ? [10000] : [10000 - platform.share, platform.share],
-    firstBuyAmount: FIRST_BUY_WEI, firstBuyMinOut: 0n,
+    firstBuyAmount: firstBuyWei, firstBuyMinOut: 0n,
     permit: { deadline: 0n, v: 0, r: '0x' + '00'.repeat(32), s: '0x' + '00'.repeat(32) },
   }, choice] });
-  return data + builderSuffix();
+  return { data: data + builderSuffix(), value: firstBuyWei };
 }
 
 const MONTRA_API = 'https://api.montramarkets.xyz/api';
@@ -223,10 +231,10 @@ export async function uploadLogoAndMetadata({ name, symbol, description, twitter
   return { logoURI, metadataURI: j.uri };
 }
 
-export async function simulate(from, data) {
+export async function simulate(from, data, value = 0n) {
   const client = pub();
-  await client.call({ account: from, to: FACTORY, data, value: FIRST_BUY_WEI });
-  const gas = await client.estimateGas({ account: from, to: FACTORY, data, value: FIRST_BUY_WEI });
+  await client.call({ account: from, to: FACTORY, data, value });
+  const gas = await client.estimateGas({ account: from, to: FACTORY, data, value });
   const gasPrice = await client.getGasPrice();
   return { gas, gasPrice, feeWei: gas * gasPrice };
 }
@@ -245,9 +253,9 @@ export function parseTokenAddressFromLogs(logs) {
   return mint ? mint.address.toLowerCase() : null;
 }
 
-export async function broadcast(account, data, gas) {
+export async function broadcast(account, data, gas, value = 0n) {
   const wallet = createWalletClient({ account, chain: elysium, transport: http(elysium.rpcUrls.default.http[0], { timeout: 30000 }) });
-  const hash = await wallet.sendTransaction({ to: FACTORY, data, value: FIRST_BUY_WEI, gas: gas * 120n / 100n });
+  const hash = await wallet.sendTransaction({ to: FACTORY, data, value, gas: gas * 120n / 100n });
   const receipt = await pub().waitForTransactionReceipt({ hash, timeout: 120000 });
   if (receipt.status !== 'success') throw new Error('Launch transaction reverted: ' + hash);
   return { hash, blockNumber: Number(receipt.blockNumber), tokenAddress: parseTokenAddressFromLogs(receipt.logs) };
