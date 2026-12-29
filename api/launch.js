@@ -23,7 +23,12 @@ export default async function handler(req, res) {
   const simulateOnly = b.simulateOnly === true;
 
   // --- validation ---
-  if (!/^[A-Za-z][A-Za-z0-9 ]{1,47}$/.test(name)) return res.status(400).json({ error: 'Token name must be 2-48 letters/numbers/spaces.' });
+  // Special characters (punctuation, symbols, emoji, non-Latin scripts) are
+  // allowed. Only reject what is unsafe or deceptive: control characters,
+  // angle brackets (HTML), and invisible/bidi-override characters that can
+  // spoof how a name renders. Length counts Unicode code points.
+  const nameLength = [...name].length;
+  if (nameLength < 2 || nameLength > 48 || /[\u0000-\u001F\u007F-\u009F<>\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/.test(name) || (typeof name.isWellFormed === 'function' && !name.isWellFormed())) return res.status(400).json({ error: 'Token name must be 2-48 characters. Special characters are allowed, except < > and invisible/control characters.' });
   if (!/^[A-Z0-9]{2,10}$/.test(symbol)) return res.status(400).json({ error: 'Ticker must be 2-10 letters/numbers.' });
   if (!/^0x[0-9a-f]{40}$/.test(creatorWallet)) return res.status(400).json({ error: 'Creator wallet must be a valid Elysium address (0x + 40 hex).' });
   if (!(pairSymbol in QUOTES)) return res.status(400).json({ error: 'Pair must be one of the Montra quote assets.' });
