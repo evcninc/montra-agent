@@ -820,8 +820,8 @@ function agentCard(t){
  +(magtBadge(t)?'<p style="margin:8px 0 0">'+magtBadge(t)+'</p>':'')
  +(t.agentName?'<div><span class="agent-by">'+(webLogo?'<img src="'+esc(webLogo)+'" alt="">':'')+'by agent '+esc(t.agentName)+'</span></div>':'')
  +'<div class="agent-stats"><div><small>Market cap</small><b>'+fmt(t.marketCapUsd)+'</b></div><div><small>24h volume</small><b>'+fmt(t.volume24hUsd)+'</b></div><div><small>24h</small><b style="color:'+(ch>=0?'#2ee6a8':'#ff6b81')+'">'+(ch>=0?'+':'')+ch.toFixed(1)+'%</b></div></div>'
- +'<p class="agent-meta">Pair '+esc(t.quoteSymbol||t.pair||'HYPE')+(t.taxPercent?' · '+esc(t.taxPercent)+'% fee':'')+'<br>'+esc(t.address.slice(0,6))+'…'+esc(t.address.slice(-4))+'</p>'
- +'<a class="btn" target="_blank" rel="noopener" href="https://montramarkets.xyz/token/'+esc(t.address)+'">Trade on Montra Markets ↗</a></div>';
+ +'<p class="agent-meta">Pair '+esc(t.quoteSymbol||t.pair||'HYPE')+(t.taxPercent?' · '+esc(t.taxPercent)+'% fee':'')+'<br>'+esc((t.tokenAddress||t.address).slice(0,6))+'…'+esc((t.tokenAddress||t.address).slice(-4))+'</p>'
+ +'<a class="btn" target="_blank" rel="noopener" href="https://montramarkets.xyz/token/'+esc(t.tokenAddress||t.address)+'">Trade on Montra Markets ↗</a></div>';
 }
 function renderMarket(state){
  const ts=tabTokens();
