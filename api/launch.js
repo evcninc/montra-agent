@@ -38,7 +38,7 @@ export default async function handler(req, res) {
   try {
     verified = await verifyAndBindAgent({ xLink, agentName, agentId, agentCode });
   } catch (e) {
-    if (e instanceof VerifyError) return res.status(403).json({ error: e.message + ' No transaction was sent.' });
+    if (e instanceof VerifyError) return res.status(403).json({ error: e.message + ' No transaction was sent.', code: e.code || null });
     return res.status(502).json({ error: 'X verification could not be completed. Not verified — no transaction was sent.' });
   }
   const xHandle = verified.handle;
@@ -67,7 +67,7 @@ export default async function handler(req, res) {
     if (!kvConfigured()) return res.status(503).json({ error: 'Daily-limit storage is not configured yet. No transaction was sent.' });
     if (!platformConfigured()) return res.status(503).json({ error: 'Platform fee config is not configured yet. No transaction was sent.' });
 
-    const remaining = await reserveQuota(xHandle, agentId);
+    const remaining = await reserveQuota(xHandle, agentId, agentCode);
     if (remaining < 0) return res.status(429).json({ error: 'Daily limit reached: max 2 launches per day per verified X account and agent. A new agent or logout does not reset it.' });
 
     try {
@@ -86,7 +86,7 @@ export default async function handler(req, res) {
         tradeUrl: ca ? `https://montramarkets.xyz/token/${ca}` : 'https://montramarkets.xyz/',
       });
     } catch (e) {
-      await releaseQuota(xHandle, agentId);
+      await releaseQuota(xHandle, agentId, agentCode);
       throw e;
     }
   } catch (e) {
