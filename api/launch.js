@@ -1,5 +1,5 @@
 import {
-  FACTORY, QUOTES, TAX_CONFIG, broadcast, buildCalldata, findToken, kvConfigured, platformConfigured,
+  FACTORY, QUOTES, TAX_CONFIG, broadcast, buildCalldata, kvConfigured, platformConfigured,
   readHistory, recordLaunch, relayerAccount, releaseQuota, reserveQuota, simulate, uploadLogoAndMetadata,
   VerifyError, verifyAndBindAgent,
 } from './_montra.js';
@@ -71,9 +71,10 @@ export default async function handler(req, res) {
     try {
       const sim = await simulate(account.address, data); // simulate before broadcast
       if (sim.feeWei > MAX_FEE_WEI) throw new Error('Gas fee too high right now — try again later.');
-      const { hash, blockNumber } = await broadcast(account, data, sim.gas);
-      let ca = null;
-      for (let i = 0; i < 5 && !ca; i++) { await new Promise(r => setTimeout(r, 4000)); ca = await findToken(symbol, name); }
+      const { hash, blockNumber, tokenAddress } = await broadcast(account, data, sim.gas);
+      // CA parsed from the launch receipt's mint log — exact token this tx
+      // created, never a name/symbol search (same-name tokens exist).
+      const ca = tokenAddress;
       const logo=logoURI?(logoURI.startsWith('ipfs://')?'https://gateway.pinata.cloud/ipfs/'+logoURI.slice(7):logoURI):'';
       const entry={agentName,name,symbol,pair:pairSymbol,taxPercent:tax,tokenAddress:ca,txHash:hash,blockNumber,logo,
         tradeUrl:ca?`https://montramarkets.xyz/token/${ca}`:'https://montramarkets.xyz/',launchedAt:new Date().toISOString()};
