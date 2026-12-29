@@ -51,11 +51,13 @@ export default async function handler(req, res) {
       name, symbol, description: description || `${name} — launched by a Montra Agent on Montra Markets, Elysium.`,
       twitter, logoDataUrl: b.logoDataUrl || '',
     });
-    const data = await buildCalldata({ name, symbol, metadataURI, logoURI, description, twitter, configId: TAX_CONFIG[tax], creatorWallet, pairSymbol });
+    const { data, value } = await buildCalldata({ name, symbol, metadataURI, logoURI, description, twitter, configId: TAX_CONFIG[tax], creatorWallet, pairSymbol });
 
     if (simulateOnly) {
-      // Read-only eth_call simulation; from = creator wallet (no signing, no broadcast).
-      const sim = await simulate(creatorWallet, data);
+      // Read-only eth_call simulation, no signing/broadcast. From = relayer
+      // when configured (it funds gas + the tiny native first buy in a real
+      // launch; a creator wallet may hold 0 HYPE), else the creator wallet.
+      const sim = await simulate(account?.address || creatorWallet, data, value);
       return res.status(200).json({ ok: true, simulated: true, factory: FACTORY, pair: pairSymbol, gas: sim.gas.toString(), feeHype: Number(sim.feeWei) / 1e18 });
     }
 
@@ -69,9 +71,9 @@ export default async function handler(req, res) {
     if (remaining < 0) return res.status(429).json({ error: 'Daily limit reached: max 2 launches per day per verified X account and agent. A new agent or logout does not reset it.' });
 
     try {
-      const sim = await simulate(account.address, data); // simulate before broadcast
+      const sim = await simulate(account.address, data, value); // simulate before broadcast
       if (sim.feeWei > MAX_FEE_WEI) throw new Error('Gas fee too high right now — try again later.');
-      const { hash, blockNumber, tokenAddress } = await broadcast(account, data, sim.gas);
+      const { hash, blockNumber, tokenAddress } = await broadcast(account, data, sim.gas, value);
       // CA parsed from the launch receipt's mint log — exact token this tx
       // created, never a name/symbol search (same-name tokens exist).
       const ca = tokenAddress;
