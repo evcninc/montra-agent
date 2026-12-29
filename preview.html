@@ -684,20 +684,21 @@ async function fetchHistory(){if(!agent)return;try{const r=await fetch('/api/his
 function renderAgent(){
  const lb=$('logoutBtn');if(lb)lb.style.display=agent?'inline-block':'none';
  const hc=$('headerCta');if(hc){if(agent&&agent.verified){hc.textContent='✓ Agent verified · '+agent.name;hc.title='Agent verified: '+agent.name}else{hc.textContent='Create agent';hc.title=''}}
- if(!agent){renderHistory();return}
+ if(!agent){$('verifyCard').style.display='none';$('wallet').disabled=true;$('walletstate').textContent='Locked until X verification succeeds — then freely enter any Elysium wallet as creator.';renderHistory();return}
  $('verifyCard').style.display='block';
  $('verifyText').innerText='Verifying my Montra Agent "'+agent.name+'" (id '+agent.id+') — agents launch free on Elysium via @Montra_agent on Montra Markets. Code: '+agent.code;
  $('agentProfile').innerHTML='<div class="tok"><div class="ava"><img src="'+esc((document.querySelector('header img.logo')||{}).src||'')+'" alt="Montra Agent logo"></div><div><b style="font-size:19px">'+esc(agent.name)+'</b> <span class="tag">id '+esc(agent.id)+'</span><p class="note" style="margin:5px 0 0">Status: '+(agent.verified?'<span class="ok">Verified on X ✓</span>':'Not verified yet')+' · Launches left today: 2 of 2</p></div></div>';
  renderHistory();fetchHistory();
- if(agent.verified){$('wallet').disabled=false;$('walletstate').textContent='Enter any Elysium wallet as creator — fees go there.';const vm=$('verifyMsg');if(vm&&!vm.textContent.includes('Not verified')&&!vm.textContent.includes('does not match')&&!vm.textContent.includes('Could not'))vm.innerHTML='<span class="ok">Verified ✓'+(agent.xHandle?' @'+esc(agent.xHandle):'')+'</span>'}
+ if(agent.verified){$('wallet').disabled=false;$('walletstate').textContent='Enter any Elysium wallet as creator — fees go there.';const vm=$('verifyMsg');if(vm&&!vm.textContent.includes('Not verified')&&!vm.textContent.includes('does not match')&&!vm.textContent.includes('Could not'))vm.innerHTML='<span class="ok">Verified ✓'+(agent.xHandle?' @'+esc(agent.xHandle):'')+'</span>'}else{$('wallet').disabled=true;$('walletstate').textContent='Locked until X verification succeeds — then freely enter any Elysium wallet as creator.'}
 }
 function saveAgent(){
  const v=$('agentLine').value;const m=v.match(/MONTRA-AGENT\s+agent="([^"]+)"\s+id=(\S+)\s+code=(\S+)/)||v.match(/MONTRA-AGENT\s+name=(\S+)\s+id=(\S+)\s+code=(\S+)/);
  if(!m){$('saveMsg').textContent='Format not recognized. Paste the full MONTRA-AGENT line.';return}
  if(/XXXXXX|ABC123|XYZ789|My Agent Name|<|>/.test(v)||!/^MAGT-[A-Za-z0-9]{6}$/.test(m[2])||!/^MAGT-[A-Za-z0-9]{6}$/.test(m[3])||m[2]===m[3]){$('saveMsg').textContent='That line still contains a placeholder/example. Ask your bot to regenerate it with real random 6-character id and code (never XXXXXX), then paste the new line.';return}
- agent={name:m[1],id:m[2],code:m[3],verified:false};
+ const sameLine=agent&&agent.name===m[1]&&agent.id===m[2]&&agent.code===m[3];
+ agent=sameLine?agent:{name:m[1],id:m[2],code:m[3],verified:false};
  localStorage.setItem('montra-agent',JSON.stringify(agent));
- $('saveMsg').innerHTML='<span class="ok">✓ Agent received.</span> Now post on X (step 3) and paste the post link to verify — launch unlocks after that.';renderAgent();
+ $('saveMsg').innerHTML=agent.verified?'<span class="ok">✓ Agent verified.</span> Enter your creator wallet in step 4.':'<span class="ok">✓ Agent received.</span> Now post on X (step 3) and paste the post link to verify — launch unlocks after that.';renderAgent();
  $('xsharebtn').href='https://x.com/intent/post?text='+encodeURIComponent($('verifyText').innerText);
 }
 async function verifyX(){
@@ -708,10 +709,10 @@ async function verifyX(){
  try{
   const r=await fetch('/api/verify',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({agentName:agent.name,agentId:agent.id,agentCode:agent.code,xLink:link})});
   const j=await r.json().catch(()=>({}));
-  if(!r.ok||!j.verified)throw new Error(j.error||'That post could not be verified. Not verified.');
+  if(!r.ok||!j.verified){const err=new Error(j.error||'That post could not be verified. Not verified.');err.code=j.code;throw err}
   agent.verified=true;agent.xLink=link;agent.xHandle=j.xHandle;localStorage.setItem('montra-agent',JSON.stringify(agent));
   $('verifyMsg').innerHTML='<span class="ok">Verified ✓ @'+esc(j.xHandle)+'</span>';renderAgent();
- }catch(e){agent.verified=false;localStorage.setItem('montra-agent',JSON.stringify(agent));$('verifyMsg').textContent=e.message;renderAgent()}
+ }catch(e){agent.verified=false;localStorage.setItem('montra-agent',JSON.stringify(agent));renderAgent();if(e.code==='agent_bound_other_x'){$('verifyMsg').innerHTML=esc(e.message)+' <button type="button" class="btn" style="margin-top:8px" onclick="resetAgent()">Create a new agent</button>'}else{$('verifyMsg').textContent=e.message}}
 }
 function logoPrev(e){const f=e.target.files[0];$('logoname').textContent=f?('Logo ready: '+f.name):'';logoData='';if(!f)return;const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=c.height=500;const x=c.getContext('2d');const sc=Math.max(500/img.width,500/img.height);x.drawImage(img,(500-img.width*sc)/2,(500-img.height*sc)/2,img.width*sc,img.height*sc);logoData=c.toDataURL('image/png');$('logoname').innerHTML='<img src="'+logoData+'" alt="Token logo preview" style="width:56px;height:56px;border-radius:14px;vertical-align:middle;margin-right:10px;border:1px solid var(--line2);object-fit:cover">Logo ready \u2014 preview 500\u00d7500'};img.src=URL.createObjectURL(f)}
 function addMsg(html,me){const d=document.createElement('div');d.className='msg'+(me?' me':'');d.style.marginTop='12px';d.innerHTML=html;$('chat').appendChild(d)}
@@ -750,6 +751,7 @@ async function confirmLaunch(){
  }catch(e){$('launchMsg').textContent=e.message}
 }
 function logout(){agent=null;localStorage.removeItem('montra-agent');location.reload()}
+function resetAgent(){agent=null;localStorage.removeItem('montra-agent');$('agentLine').value='';$('xLink').value='';$('verifyMsg').textContent='';$('saveMsg').innerHTML='Copy the prompt in step 1 into your bot, paste its new one line here, then verify on X — your creator wallet unlocks after that.';renderAgent();$('agentLine').scrollIntoView({behavior:'smooth',block:'center'});$('agentLine').focus()}
 renderAgent();
 let mQuery='',mSearchTimer=null,mSearchSeq=0;
 function filterMarket(q){clearTimeout(mSearchTimer);mSearchTimer=setTimeout(async()=>{
