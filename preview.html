@@ -745,7 +745,8 @@ async function confirmLaunch(){
   const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.ok)throw new Error(j.error||'Launch is not available yet. No transaction was sent.');
   mergeHistory(j.history&&j.history.length?j.history:[{name:p.name,symbol:p.symbol,pair:p.pairSymbol,taxPercent:p.taxPercent,tokenAddress:j.tokenAddress,txHash:j.txHash,tradeUrl:j.tradeUrl,logo:j.logo||logoData||'',launchedAt:new Date().toISOString()}]);
-  $('launchMsg').innerHTML='<span class="ok">✓ Launched!</span> '+(j.tokenAddress?'CA: '+esc(j.tokenAddress)+' ':'')+'<a class="mm-link" href="'+esc(j.tradeUrl)+'" target="_blank" rel="noopener">Trade on Montra Markets ↗</a>';
+  const shareText='🚀 '+p.name+' $'+p.symbol+' is live!\n\nLaunched free via @Montra_agent on @MontraXYZ — 0 gas, agent-launched on Elysium.\n\nTrade '+p.name+' $'+p.symbol+' on Montra Markets 👇\n'+j.tradeUrl;
+  $('launchMsg').innerHTML='<span class="ok">✓ Launched!</span> '+(j.tokenAddress?'CA: '+esc(j.tokenAddress)+' ':'')+'<a class="mm-link" href="'+esc(j.tradeUrl)+'" target="_blank" rel="noopener">Trade on Montra Markets ↗</a><br><a class="btn" href="https://x.com/intent/post?text='+encodeURIComponent(shareText)+'" target="_blank" rel="noopener" style="display:inline-block;margin-top:14px">𝕏 Share to X</a>';
  }catch(e){$('launchMsg').textContent=e.message}
 }
 function logout(){agent=null;localStorage.removeItem('montra-agent');location.reload()}
