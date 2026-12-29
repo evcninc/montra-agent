@@ -1,6 +1,6 @@
 // Server-side X verification. Reads the actual post behind the link and
 // requires name + id + code + @Montra_agent in its text, authored by the
-// handle in the link; binds the agent id to that X account in KV.
+// handle in the link; binds the agent identity (id+code) to that X account.
 // Fail-closed: unreadable or mismatched post = not verified.
 import { VerifyError, verifyAndBindAgent } from './_montra.js';
 
@@ -18,7 +18,7 @@ export default async function handler(req, res) {
     const v = await verifyAndBindAgent({ xLink, agentName, agentId, agentCode });
     return res.status(200).json({ ok: true, verified: true, xHandle: v.handle, twitter: 'https://x.com/' + v.handle });
   } catch (e) {
-    if (e instanceof VerifyError) return res.status(403).json({ ok: false, verified: false, error: e.message });
+    if (e instanceof VerifyError) return res.status(403).json({ ok: false, verified: false, error: e.message, code: e.code || null });
     return res.status(502).json({ ok: false, verified: false, error: 'Verification could not be completed. Not verified — try again.' });
   }
 }
