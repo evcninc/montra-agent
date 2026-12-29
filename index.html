@@ -795,7 +795,7 @@ function logoRetry(img){
 }
 var MAGENT_OFFICIAL_CA='';/* isi CA resmi $MAGENT setelah launch, label OFFICIAL putih otomatis */
 var magentChecked={};
-function isMagentLookalike(t){var n=String(t.name||'').toLowerCase().replace(/[^a-z0-9]/g,''),sy=String(t.symbol||'').toUpperCase().replace(/[^A-Z0-9]/g,'');return sy==='MAGENT'||sy==='MAGT'||n==='montraagent'||n==='magent'}
+function isMagentLookalike(t){var n=String(t.name||'').toLowerCase().replace(/[^a-z0-9]/g,''),sy=String(t.symbol||'').toUpperCase().replace(/[^A-Z0-9]/g,'');return sy==='MAGENT'||sy==='MAGT'||n.indexOf('montraagent')>=0||n==='magent'}
 function magentBadge(t){
  if(MAGENT_OFFICIAL_CA&&t.address.toLowerCase()===MAGENT_OFFICIAL_CA.toLowerCase())return ' <span class="badge-official-white">OFFICIAL</span>';
  if(!isMagentLookalike(t))return t.montra==='official'?' <span class="badge-official">OFFICIAL</span>':'';
