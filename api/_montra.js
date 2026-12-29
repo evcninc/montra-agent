@@ -101,6 +101,19 @@ export async function reserveQuota(xHandle, agentId) {
   if(counts.some(n=>n>2)){for(const key of keys)await kv(['DECR',key]); return -1}
   return 2-Math.max(...counts);
 }
+// Launches recorded before the receipt-parsing fix resolved their CA by
+// searching Montra by name+symbol, which can return an older token with the
+// same name/symbol (VexaGrid $VEXA pointed at a pre-existing VexaGrid).
+// Correct those entries by txHash wherever history/registry is read; the CA
+// below is the token minted in that launch transaction's receipt.
+const LAUNCH_CA_CORRECTIONS = {
+  '0xdc338a4908feb92c188033a4d14e186f448e8ff5dbc9a2a4b2808381814aa44d': '0xc96a32d14b576b2a16dc05ecc00e8be2850542ae',
+};
+export function correctLaunchEntry(e) {
+  const ca = e && LAUNCH_CA_CORRECTIONS[String(e.txHash || '').toLowerCase()];
+  if (!ca || String(e.tokenAddress || '').toLowerCase() === ca) return e;
+  return { ...e, tokenAddress: ca, address: ca, tradeUrl: `https://montramarkets.xyz/token/${ca}` };
+}
 // Per-agent launch history, stored in KV under a hash of id+code so only the
 // agent line holder can read it back (profile page).
 const historyKey=(agentId,agentCode)=>'montra-agent:history:'+createHash('sha256').update(agentId+':'+agentCode).digest('hex');
@@ -124,7 +137,7 @@ export async function recordLaunch(agentId, agentCode, entry) {
 export async function readHistory(agentId, agentCode) {
   const raw=await kv(['GET',historyKey(agentId,agentCode)]);
   const list=raw?JSON.parse(raw):[];
-  return Array.isArray(list)?list:[];
+  return Array.isArray(list)?list.map(correctLaunchEntry):[];
 }
 export async function releaseQuota(xHandle, agentId) {
   for(const key of quotaKeys(xHandle,agentId)){try{await kv(['DECR',key])}catch{}}
@@ -218,28 +231,33 @@ export async function simulate(from, data) {
   return { gas, gasPrice, feeWei: gas * gasPrice };
 }
 
+// The launched token's CA comes from the launch receipt itself: the mint
+// Transfer (from = zero address) is emitted by the new token contract.
+// Never resolve the CA by searching name/symbol — an older token can share
+// both (that is how VexaGrid $VEXA linked to a different VexaGrid).
+const TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const ZERO_TOPIC = '0x' + '0'.repeat(64);
+export function parseTokenAddressFromLogs(logs) {
+  const mint = (logs || []).find(l =>
+    String(l.topics?.[0] || '').toLowerCase() === TRANSFER_TOPIC &&
+    String(l.topics?.[1] || '').toLowerCase() === ZERO_TOPIC &&
+    /^0x[0-9a-fA-F]{40}$/.test(l.address || ''));
+  return mint ? mint.address.toLowerCase() : null;
+}
+
 export async function broadcast(account, data, gas) {
   const wallet = createWalletClient({ account, chain: elysium, transport: http(elysium.rpcUrls.default.http[0], { timeout: 30000 }) });
   const hash = await wallet.sendTransaction({ to: FACTORY, data, value: FIRST_BUY_WEI, gas: gas * 120n / 100n });
   const receipt = await pub().waitForTransactionReceipt({ hash, timeout: 120000 });
   if (receipt.status !== 'success') throw new Error('Launch transaction reverted: ' + hash);
-  return { hash, blockNumber: Number(receipt.blockNumber) };
-}
-
-export async function findToken(symbol, name) {
-  try {
-    const r = await fetch(`${MONTRA_API}/tokens?search=${encodeURIComponent(symbol)}&limit=20`);
-    const j = await r.json();
-    const t = (j.tokens || []).find(t => t.symbol?.toUpperCase() === symbol && t.name?.toLowerCase() === name.toLowerCase());
-    return t?.address || null;
-  } catch { return null; }
+  return { hash, blockNumber: Number(receipt.blockNumber), tokenAddress: parseTokenAddressFromLogs(receipt.logs) };
 }
 export { formatEther };
 
 export async function readAgentLaunches() {
   const raw=await kv(['GET','montra-agent:launches']);
   const list=raw?JSON.parse(raw):[];
-  return Array.isArray(list)?list:[];
+  return Array.isArray(list)?list.map(correctLaunchEntry):[];
 }
 
 // --- X verification (fail-closed) ---
