@@ -28,8 +28,12 @@ export default async function handler(req, res) {
   // angle brackets (HTML), and invisible/bidi-override characters that can
   // spoof how a name renders. Length counts Unicode code points.
   const nameLength = [...name].length;
-  if (nameLength < 2 || nameLength > 48 || /[\u0000-\u001F\u007F-\u009F<>\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/.test(name) || (typeof name.isWellFormed === 'function' && !name.isWellFormed())) return res.status(400).json({ error: 'Token name must be 2-48 characters. Special characters are allowed, except < > and invisible/control characters.' });
-  if (!/^[A-Z0-9]{2,10}$/.test(symbol)) return res.status(400).json({ error: 'Ticker must be 2-10 letters/numbers.' });
+  if (nameLength < 2 || nameLength > 48 || /[\u0000-\u001F\u007F-\u009F<>\u200B-\u200C\u200E-\u200F\u202A-\u202E\u2060\uFEFF]/.test(name) || (typeof name.isWellFormed === 'function' && !name.isWellFormed())) return res.status(400).json({ error: 'Token name must be 2-48 characters. Special characters and emoji are allowed, except < > and invisible/control characters.' });
+  // Ticker: 1-16 code points, no spaces. Letters, numbers, punctuation,
+  // symbols and emoji are all allowed (e.g. MOON🌙, M♥ON, 🐱). ZWJ (U+200D)
+  // stays allowed so joined emoji sequences render as one glyph.
+  const symbolLength = [...symbol].length;
+  if (symbolLength < 1 || symbolLength > 16 || /[\s\u0000-\u001F\u007F-\u009F<>$\u200B-\u200C\u200E-\u200F\u202A-\u202E\u2060\uFEFF]/.test(symbol) || (typeof symbol.isWellFormed === 'function' && !symbol.isWellFormed())) return res.status(400).json({ error: 'Ticker must be 1-16 characters with no spaces. Special characters and emoji are allowed, except $ < > and invisible/control characters.' });
   if (!/^0x[0-9a-f]{40}$/.test(creatorWallet)) return res.status(400).json({ error: 'Creator wallet must be a valid Elysium address (0x + 40 hex).' });
   if (!(pairSymbol in QUOTES)) return res.status(400).json({ error: 'Pair must be one of the Montra quote assets.' });
   if (!(tax in TAX_CONFIG)) return res.status(400).json({ error: 'Tax must be one of 1, 2, 3, 5, 10 percent.' });
