@@ -4,7 +4,7 @@ Agent launch layer for Montra Markets (https://montramarkets.xyz/) on Elysium (c
 
 - Free agent via prompt -> MONTRA-AGENT line -> X verification -> launch token on Montra.
 - Trading stays on Montra Markets; the agent only launches.
-- Platform token $MAGENT: Coming Soon, no official CA yet.
+- Platform token $MAGENT is live: `0xa45a9b787373bc73cf2edbb744a92ef561171411` (HYPE pair, 2% fee).
 - Market: top Montra tokens by volume (live API + snapshot fallback), OFFICIAL label for Montra official tokens.
 - Open `preview.html` in a browser.
 
